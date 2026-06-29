@@ -5,7 +5,7 @@ import numpy as np
 import torch
 import torchcde
 from utils import get_randmask, get_hist_mask
-
+from utils import compute_information_richness,rank_elements
 
 class AQI36_Dataset(Dataset):
     def __init__(self, eval_length=36, target_dim=36, mode="train", val_len=0.1, is_interpolate=False,
@@ -150,7 +150,9 @@ class AQI36_Dataset(Dataset):
                 cond_mask = get_hist_mask(ob_mask_t, for_pattern_mask=for_pattern_mask)
             else:
                 cond_mask = get_randmask(ob_mask_t)
-
+        time_richness,space_richness = compute_information_richness(cond_mask)
+        total_richness = time_richness + 0.01*space_richness
+        rank_of_cond_mask = rank_elements(total_richness,cond_mask)
         s = {
             "observed_data": ob_data,
             "observed_mask": ob_mask,
@@ -158,7 +160,8 @@ class AQI36_Dataset(Dataset):
             "hist_mask": for_pattern_mask,
             "timepoints": np.arange(self.eval_length),
             "cut_length": self.cut_length[org_index],
-            "cond_mask": cond_mask.numpy()
+            "cond_mask": cond_mask.numpy(),
+            "rank_of_cond_mask": rank_of_cond_mask
         }
         if self.is_interpolate:
             tmp_data = torch.tensor(ob_data).to(torch.float64)
@@ -166,6 +169,34 @@ class AQI36_Dataset(Dataset):
             itp_data = torchcde.linear_interpolation_coeffs(
                 itp_data.permute(1, 0).unsqueeze(-1)).squeeze(-1).permute(1, 0)
             s["coeffs"] = itp_data.numpy()
+##########################################################
+            # temp_list = []
+            # for j in range(itp_data.shape[1]):
+            #     x = itp_data[:, j]
+            #     xf = torch.fft.rfft(x)
+            #     pass_f = torch.abs((torch.fft.rfftfreq(x.shape[0]))) > 0.3
+            #     rx = torch.fft.irfft(xf * pass_f, n=x.shape[0])
+
+            #     temp_list.append(rx)
+            # dataf = torch.stack(temp_list, dim=1)
+            # s["coeffs"] = dataf.numpy()
+##########################################################
+            # temp_list = []
+            # for j in range(itp_data.shape[1]):
+            #     x_j = itp_data[:, j]
+            #     xf = torch.fft.rfft(x_j)
+            #     freq = abs(xf)
+            #     __, toplist = torch.topk(freq, 10)
+
+            #     for x in range(xf.shape[0]):
+            #             if x not in toplist:
+            #                 xf[x] = 0
+                
+            #     rx = torch.fft.irfft(xf, n=x_j.shape[0])
+            #     temp_list.append(rx)
+            # dataf = torch.stack(temp_list, dim=1)
+            # s["coeffs"] = dataf.numpy()
+##########################################################
         return s
 
     def __len__(self):
@@ -191,3 +222,37 @@ def get_dataloader(batch_size, device, val_len=0.1, is_interpolate=False, num_wo
 
     return train_loader, valid_loader, test_loader, scaler, mean_scaler
 
+
+
+
+
+
+
+
+if __name__=='__main__':
+   df_gt = pd.read_csv(
+            "./data/pm25/SampleData/pm25_missing.txt",
+            index_col="datetime",
+            parse_dates=True,
+        )
+   df = pd.read_csv(
+            "./data/pm25/SampleData/pm25_ground.txt",
+            index_col="datetime",
+            parse_dates=True,
+        )
+   ob_mask = (df.values != 0.).astype('uint8')
+   print(df.shape)
+   contains_zero = np.any(ob_mask == 0)
+   print("数据中是否包含零值:", contains_zero)
+
+  # 如果包含零，可以查看零值的数量
+   zero_count = np.sum(ob_mask == 0)
+   print("零值的数量:", zero_count.sum())
+   #count = 16992*307
+   count = 8759*36
+   print(zero_count.sum()/count)
+
+
+
+
+       

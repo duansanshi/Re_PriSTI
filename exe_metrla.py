@@ -45,17 +45,17 @@ def main(args):
         target_strategy=args.targetstrategy,
     )
     model = PriSTI_MetrLA(config, args.device).to(args.device)
-
-    if args.modelfolder == "":
-        train(
-            model,
-            config["train"],
-            train_loader,
-            valid_loader=valid_loader,
-            foldername=foldername,
-        )
-    else:
-        model.load_state_dict(torch.load("./save/" + args.modelfolder + "/model.pth"))
+    model.load_state_dict(torch.load("/home/duanlei/data/AccPriSTI/save/metr_la/model.pth"))
+    # if args.modelfolder == "":
+    #     train(
+    #         model,
+    #         config["train"],
+    #         train_loader,
+    #         valid_loader=valid_loader,
+    #         foldername=foldername,
+    #     )
+    # else:
+    #     model.load_state_dict(torch.load("./save/" + args.modelfolder + "/model.pth"))
 
     logging.basicConfig(filename=foldername + '/test_model.log', level=logging.DEBUG)
     logging.info("model_name={}".format(args.modelfolder))
@@ -72,13 +72,13 @@ def main(args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="PriSTI")
     parser.add_argument("--config", type=str, default="traffic.yaml")
-    parser.add_argument('--device', default='cuda:0', help='Device for Attack')
-    parser.add_argument('--num_workers', type=int, default=4, help='Device for Attack')
+    parser.add_argument('--device', default='cuda:2', help='Device for Attack')
+    parser.add_argument('--num_workers', type=int, default=64, help='Device for Attack')
     parser.add_argument("--modelfolder", type=str, default="")
     parser.add_argument(
         "--targetstrategy", type=str, default="block", choices=["mix", "random", "block"]
     )
-    parser.add_argument("--nsample", type=int, default=100)
+    parser.add_argument("--nsample", type=int, default=10)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--unconditional", action="store_true")
     parser.add_argument("--missing_pattern", type=str, default="block")     # block|point

@@ -44,21 +44,27 @@ def main(args):
         is_interpolate=config["model"]["use_guide"], num_workers=args.num_workers,
         target_strategy=args.targetstrategy, mask_sensor=config["model"]["mask_sensor"]
     )
+    
+    
     model = PriSTI_aqi36(config, args.device).to(args.device)
 
-    if args.modelfolder == "":
-        train(
-            model,
-            config["train"],
-            train_loader,
-            valid_loader=valid_loader,
-            foldername=foldername,
-        )
-    else:
-        model.load_state_dict(torch.load("./save/" + args.modelfolder + "/model.pth", map_location=args.device))
+    model.load_state_dict(torch.load("/home/duanlei/data/AccPriSTI/save/pm25_outsample_20250519_074127/model.pth", map_location=args.device))
+    
+
+    # if args.modelfolder == "":
+    #     train(
+    #         model,
+    #         config["train"],
+    #         train_loader,
+    #         valid_loader=valid_loader,
+    #         foldername=foldername,
+    #     )
+    # else:
+    #     model.load_state_dict(torch.load("./save/" + args.modelfolder + "/model.pth", map_location=args.device))
 
     logging.basicConfig(filename=foldername + '/test_model.log', level=logging.DEBUG)
     logging.info("model_name={}".format(args.modelfolder))
+    
     evaluate(
         model,
         test_loader,
@@ -67,12 +73,13 @@ def main(args):
         mean_scaler=mean_scaler,
         foldername=foldername,
     )
+    print(foldername)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="PriSTI")
     parser.add_argument("--config", type=str, default="base.yaml")
-    parser.add_argument('--device', default='cuda:0', help='Device for Attack')
+    parser.add_argument('--device', default='cuda:5', help='Device for Attack')
     parser.add_argument('--num_workers', type=int, default=16, help='Device for Attack')
     parser.add_argument("--modelfolder", type=str, default="")
     parser.add_argument(

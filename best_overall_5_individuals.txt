@@ -1,0 +1,5 @@
+Individual: [99, 64, 55, 31, 7, 4, 1] with fitness: 16.325109
+Individual: [99, 64, 55, 46, 7, 4, 1] with fitness: 16.352049
+Individual: [99, 61, 55, 46, 7, 4, 1] with fitness: 16.360147
+Individual: [99, 64, 58, 46, 7, 4, 1] with fitness: 16.366086
+Individual: [99, 64, 55, 40, 7, 4, 1] with fitness: 16.368507

@@ -68,7 +68,7 @@ class MetrLA_Dataset(Dataset):
         SEED = 9101112
         self.rng = np.random.default_rng(SEED)
         if missing_pattern == 'block':
-            eval_mask = sample_mask(shape=(34272, 207), p=0.0015, p_noise=0.05, min_seq=12, max_seq=12 * 4, rng=self.rng)
+            eval_mask = sample_mask(shape=(34272, 207), p=0.02, p_noise=0.05, min_seq=12, max_seq=12 * 4, rng=self.rng)
             if missing_ratio is not None:
                 eval_mask = sample_mask(shape=(34272, 207), p=missing_ratio, p_noise=0.05, min_seq=12, max_seq=12 * 4,
                                         rng=self.rng)
@@ -188,3 +188,45 @@ def get_test_randmask(observed_mask, missing_ratio):
 
     cond_mask = (rand_for_mask > 0).reshape(observed_mask.shape).float()
     return cond_mask
+
+
+
+
+if __name__=='__main__':
+   
+
+    df = pd.HDFStore("./data/metr_la/metr_la.h5").get('df')
+    ob_mask = (df.values != 0.).astype('uint8')
+    SEED = 9101112
+    rng = np.random.default_rng(SEED)
+    eval_mask = sample_mask(shape=(34272, 207), p=0.02, p_noise=0.05, min_seq=12, max_seq=12 * 4, rng=rng)
+    #eval_mask = sample_mask(shape=(34272, 207), p=0., p_noise=0.25, max_seq=12, min_seq=12 * 4, rng=rng)
+    gt_mask = (1-(eval_mask | (1-ob_mask))).astype('uint8')
+    # if missing_pattern == 'block':
+    #     eval_mask = sample_mask(shape=(34272, 207), p=0.0015, p_noise=0.05, min_seq=12, max_seq=12 * 4, rng=self.rng)
+    #     if missing_ratio is not None:
+    #         eval_mask = sample_mask(shape=(34272, 207), p=missing_ratio, p_noise=0.05, min_seq=12, max_seq=12 * 4,
+    #                                 rng=self.rng)
+    # elif missing_pattern == 'point':
+    #     eval_mask = sample_mask(shape=(34272, 207), p=0., p_noise=0.25, max_seq=12, min_seq=12 * 4, rng=self.rng)
+    # gt_mask = (1-(eval_mask | (1-ob_mask))).astype('uint8')
+    #print(df)
+    contains_zero = np.any(gt_mask == 0)
+    print("数据中是否包含零值:", contains_zero)
+    
+    # 如果包含零，可以查看零值的数量
+    zero_count = np.sum(gt_mask == 0)
+    print("零值的数量:", zero_count.sum())
+    #count = 16992*307
+    count = 34272*207
+    print(zero_count.sum()/count)
+
+    contains_zero = np.any(ob_mask == 0)
+    print("数据中是否包含零值:", contains_zero)
+    
+    # 如果包含零，可以查看零值的数量
+    zero_count = np.sum(ob_mask == 0)
+    print("零值的数量:", zero_count.sum())
+    #count = 16992*307
+    count = 34272*207
+    print(zero_count.sum()/count)

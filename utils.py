@@ -49,6 +49,7 @@ def train(
             if is_lr_decay:
                 lr_scheduler.step()
         if valid_loader is not None and (epoch_no + 1) % valid_epoch_interval == 0 and (epoch_no + 1) > config["epochs"] * 0.5:
+        #if valid_loader is not None and (epoch_no + 1) % valid_epoch_interval == 0:
             model.eval()
             avg_loss_valid = 0
             with torch.no_grad():
@@ -112,6 +113,7 @@ def evaluate(model, test_loader, nsample=100, scaler=1, mean_scaler=0, foldernam
         model.eval()
         mse_total = 0
         mae_total = 0
+        mre_total = 0
         evalpoints_total = 0
 
         all_target = []
@@ -123,7 +125,8 @@ def evaluate(model, test_loader, nsample=100, scaler=1, mean_scaler=0, foldernam
             for batch_no, test_batch in enumerate(it, start=1):
                 output = model.evaluate(test_batch, nsample)
 
-                samples, c_target, eval_points, observed_points, observed_time = output
+                #samples, c_target, eval_points, observed_points, observed_time = output
+                samples, c_target, eval_points, observed_points, observed_time,coeffs = output
                 samples = samples.permute(0, 1, 3, 2)  # (B,nsample,L,K)
                 c_target = c_target.permute(0, 2, 1)  # (B,L,K)
                 eval_points = eval_points.permute(0, 2, 1)
@@ -136,27 +139,56 @@ def evaluate(model, test_loader, nsample=100, scaler=1, mean_scaler=0, foldernam
                 all_observed_time.append(observed_time)
                 all_generated_samples.append(samples)
 
+                print("eval_points:",eval_points[0][1])
+                print("模型输出:",samples_median.values[0][1]*scaler+mean_scaler)
+                print("真实值:",c_target[0][1]*scaler+mean_scaler)
+               
                 mse_current = (
                     ((samples_median.values - c_target) * eval_points) ** 2
                 ) * (scaler ** 2)
                 mae_current = (
                     torch.abs((samples_median.values - c_target) * eval_points) 
                 ) * scaler
+                
+                mre_current = (
+                torch.abs(((samples_median.values * scaler) - (c_target * scaler))) / ((torch.abs(c_target) * scaler) + mean_scaler + 1e-8)
+                ) * eval_points
+
+                # mse_current = (
+                #     ((samples_median.values - c_target) * eval_points) ** 2
+                # )
+                # mae_current = (
+                #     torch.abs((samples_median.values - c_target) * eval_points)
+                # )
+                # mre_current = (
+                #     torch.abs((samples_median.values - c_target)) / (torch.abs(c_target) + 1e-8)
+                # ) * eval_points
+
+                # mae_current = (
+                #     torch.abs((coeffs.permute(0,2,1) - c_target) * eval_points) 
+                # ) * scaler
+                # mre_current = (
+                # torch.abs(((coeffs.permute(0,2,1)  * scaler) - (c_target * scaler))) / ((torch.abs(c_target) * scaler) + mean_scaler + 1e-8)
+                # ) * eval_points
+                
 
                 mse_total += mse_current.sum().item()
                 mae_total += mae_current.sum().item()
+                mre_total += mre_current.sum().item()
                 evalpoints_total += eval_points.sum().item()
 
                 it.set_postfix(
                     ordered_dict={
                         "rmse_total": np.sqrt(mse_total / evalpoints_total),
                         "mae_total": mae_total / evalpoints_total,
+                        "mre_total": mre_total / evalpoints_total,
                         "batch_no": batch_no,
                     },
                     refresh=True,
                 )
                 logging.info("rmse_total={}".format(np.sqrt(mse_total / evalpoints_total)))
                 logging.info("mae_total={}".format(mae_total / evalpoints_total))
+                logging.info("mre_total={}".format(mre_total / evalpoints_total))
                 logging.info("batch_no={}".format(batch_no))
 
             with open(
@@ -198,9 +230,11 @@ def evaluate(model, test_loader, nsample=100, scaler=1, mean_scaler=0, foldernam
                 )
                 print("RMSE:", np.sqrt(mse_total / evalpoints_total))
                 print("MAE:", mae_total / evalpoints_total)
+                print("MRE:",mre_total/evalpoints_total)
                 print("CRPS:", CRPS)
                 logging.info("RMSE={}".format(np.sqrt(mse_total / evalpoints_total)))
                 logging.info("MAE={}".format(mae_total / evalpoints_total))
+                logging.info("MRE={}".format(mre_total / evalpoints_total))
                 logging.info("CRPS={}".format(CRPS))
 
 
@@ -263,3 +297,103 @@ def get_block_mask(observed_mask, target_strategy='block'):
         cond_mask = block_mask * cond_mask
 
     return cond_mask
+
+def compute_information_richness(cond_mask, sigma=1.0):
+    L, K = cond_mask.shape
+    time_richness = torch.zeros_like(cond_mask, dtype=torch.float32)
+    space_richness = torch.zeros_like(cond_mask, dtype=torch.float32)
+    sigma = torch.tensor(sigma, dtype=torch.float32)
+
+    # 预计算高斯核
+    dist = torch.arange(L, device=cond_mask.device).unsqueeze(1) - torch.arange(L, device=cond_mask.device).unsqueeze(0)  # (L, L)
+    gaussian_kernel = torch.exp(-torch.abs(dist).float() ** 2 / (2 * sigma ** 2))  # (L, L)
+
+    # 计算时间丰富度
+    time_richness = torch.matmul(gaussian_kernel, cond_mask.float())  # (L, K)
+    time_richness[cond_mask != 0] = 0  # 仅保留未知值位置的结果
+
+    # 计算空间丰富度
+    num_known_per_time = cond_mask.sum(dim=1, keepdim=True)  # 每个时间点上的已知值数量 (L, 1)
+    space_richness = torch.where(cond_mask == 0, num_known_per_time, torch.tensor(0.0))  # 仅对未知值位置赋值
+
+    return time_richness, space_richness
+
+def rank_elements(tensor, cond_mask, descending=True):
+    """
+    对输入的 (L, K) 或 (B, L, K) 张量进行排序，生成位次矩阵。
+    确保：
+    1. tensor 中越大的位置，rank 越小。
+    2. 无论 tensor 的值如何，cond_mask=1 的位置的 rank 大于 cond_mask=0 的位置的 rank。
+    Args:
+        tensor: (L, K) 或 (B, L, K), 输入张量。
+        cond_mask: (L, K) 或 (B, L, K), 二值掩码张量，1 表示已知值，0 表示未知值。
+        descending: bool, 是否按降序排序。
+    Returns:
+        rank_matrix: (L, K) 或 (B, L, K), 位次矩阵，值表示元素在排序中的位次。
+    """
+    if tensor.dim() == 2:  # 如果输入是 (L, K)
+        L, K = tensor.shape
+        flat_tensor = tensor.reshape(-1)  # 展平为一维向量 (L * K,)
+        flat_cond_mask = cond_mask.reshape(-1)  # 展平 cond_mask
+
+        # 将 cond_mask=1 的位置的值设置为一个较小的固定值
+        flat_tensor[flat_cond_mask == 1] = -1e6
+
+        # 排序
+        _, indices = torch.sort(flat_tensor, descending=descending)  # 按降序排序
+        rank_matrix = torch.zeros_like(flat_tensor, dtype=torch.float32)  # 初始化位次矩阵
+        rank_matrix[indices] = torch.arange(L * K, dtype=torch.float32, device=tensor.device)  # 生成位次
+        rank_matrix = rank_matrix.reshape(L, K)  # 恢复为 (L, K) 的形状
+
+    elif tensor.dim() == 3:  # 如果输入是 (B, L, K)
+        B, L, K = tensor.shape
+        flat_tensor = tensor.reshape(B, -1)  # 展平为 (B, L * K)
+        flat_cond_mask = cond_mask.reshape(B, -1)  # 展平 cond_mask
+
+        # 将 cond_mask=1 的位置的值设置为一个较小的固定值
+        flat_tensor[flat_cond_mask == 1] = -1e6
+
+        # 排序
+        _, indices = torch.sort(flat_tensor, dim=1, descending=descending)  # 按降序排序
+        rank_matrix = torch.zeros_like(indices, dtype=torch.float32, device=tensor.device)  # 初始化位次矩阵
+        for b in range(B):
+            rank_matrix[b, indices[b]] = torch.arange(L * K, dtype=torch.float32, device=tensor.device)  # 生成位次
+        rank_matrix = rank_matrix.reshape(B, L, K)  # 恢复为 (B, L, K) 的形状
+
+    else:
+        raise ValueError("Input tensor must be 2D (L, K) or 3D (B, L, K).")
+    
+    return rank_matrix
+
+def gen_mask(cond_mask, rank_elements, propotion):
+        """
+        生成新的 cond_mask，根据 rank_elements 和 propotion 动态调整。
+        Args:
+            cond_mask: (B, K, L), 二值掩码张量，1 表示已知值，0 表示未知值。
+            rank_elements: (B, K, L), 位次矩阵，表示每个元素在其 (K, L) 矩阵中的排序位次。
+            propotion: (B,), 每个 batch 的比例，表示需要设置为 1 的未知值比例。
+        Returns:
+            cond_mask: (B, K, L), 更新后的掩码张量。
+        """
+        B, K, L = cond_mask.shape
+
+        # 计算每个 batch 中需要设置为 1 的未知值数量
+        num_elements = (cond_mask == 0).sum(dim=(1, 2))  # (B,)
+        num_cond = (num_elements * propotion).long()  # (B,)
+
+        # 对每个 batch 进行处理
+        for b in range(B):
+            # 获取当前 batch 的 rank_elements 和 cond_mask
+            batch_rank = rank_elements[b]  # (K, L)
+            batch_mask = cond_mask[b]  # (K, L)
+
+            # 找到 rank_elements 中值小于 num_cond[b] 的位置
+            selected_indices = (batch_rank < num_cond[b])
+
+            # 将对应位置的 cond_mask 设置为 1
+            batch_mask[selected_indices] = 1
+
+            # 更新 cond_mask
+            cond_mask[b] = batch_mask
+
+        return cond_mask

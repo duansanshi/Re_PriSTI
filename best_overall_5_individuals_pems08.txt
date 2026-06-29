@@ -1,0 +1,5 @@
+Individual: [49, 30, 9, 6] with fitness: 11.087726
+Individual: [49, 42, 21, 9] with fitness: 11.090151
+Individual: [49, 33, 9, 6] with fitness: 11.094118
+Individual: [49, 42, 9, 6] with fitness: 11.099007
+Individual: [49, 42, 24, 9] with fitness: 11.099326

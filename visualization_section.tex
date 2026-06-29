@@ -1,0 +1,28 @@
+\subsubsection{采样轨迹可视化分析}
+
+为了更直观地理解 FreeCMS 在加速采样过程中的行为模式，本文通过主成分分析（PCA）将去噪轨迹投影到二维空间进行可视化。具体而言，对于每个测试样本，仅提取缺失位置的数值，将其展平为高维向量后，利用 PCA 降维至二维，并将真值、插值系数、最终聚合结果以及各去噪步骤的中间状态同时映射到同一坐标系中。图~\ref{fig:traj_vis} 展示了 \textsf{AQI-36}、\textsf{PeMS04} 和 \textsf{PeMS08} 三个数据集上的去噪轨迹。
+
+图中实线箭头表示从当前噪声状态 $x_t$ 到模型预测的 $\hat{x}_0^{(t)}$ 的去噪步，虚线箭头表示从 $\hat{x}_0^{(t)}$ 经噪声注入得到下一步状态 $x_{t-1}$ 的过程。可以观察到以下现象：（1）在三个数据集上，初始状态（step 0）均距离真值较远，随着去噪步的推进，轨迹逐步向真值和插值系数所在区域收敛，最终聚合结果与真值高度接近；（2）仅需少量去噪步骤（\textsf{AQI-36} 为 7 步，\textsf{PeMS04} 和 \textsf{PeMS08} 为 4 步），采样轨迹即完成从纯噪声到高质量插补结果的完整过渡，验证了 ESPO 所选采样路径的有效性；（3）SNR-NI 在早期阶段保留了一定的探索空间（实线与虚线箭头间距较大），而在后期阶段噪声注入幅度显著减小（箭头间距趋近于零），体现了基于信噪比自适应控制噪声的效果。该规律在空气质量（\textsf{AQI-36}）和交通流量（\textsf{PeMS04/08}）两类不同领域的数据上均一致成立，表明 FreeCMS 的加速策略具有良好的跨领域泛化能力。
+
+\begin{figure}[t]
+    \centering
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{pictures/ddim_traj_missing_only_aqi_batch_0.pdf}
+        \caption{\textsf{AQI-36}}
+        \label{fig:traj_aqi}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{pictures/ddim_traj_missing_only_pems04_batch_0.pdf}
+        \caption{\textsf{PeMS04}}
+        \label{fig:traj_pems04}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{pictures/ddim_traj_missing_only_pems08_batch_0.pdf}
+        \caption{\textsf{PeMS08}}
+        \label{fig:traj_pems08}
+    \end{subfigure}
+    \caption{FreeCMS 去噪采样轨迹的二维 PCA 投影。图中 {\large$\star$} 为真值，{\small$\blacksquare$} 为插值系数，{\large$\blacklozenge$} 为中位数聚合结果。实线箭头表示 $x_t \to \hat{x}_0^{(t)}$ 的去噪预测步，虚线箭头表示 $\hat{x}_0^{(t)} \to x_{t-1}$ 的噪声注入步，编号标注对应去噪步索引。}
+    \label{fig:traj_vis}
+\end{figure}

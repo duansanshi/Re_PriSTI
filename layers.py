@@ -93,13 +93,36 @@ class DiffusionEmbedding(nn.Module):
         self.projection1 = nn.Linear(embedding_dim, projection_dim)
         self.projection2 = nn.Linear(projection_dim, projection_dim)
 
+    # def forward(self, diffusion_step):
+    #     x = self.embedding[diffusion_step]
+    #     x = self.projection1(x)
+    #     x = F.silu(x)
+    #     x = self.projection2(x)
+    #     x = F.silu(x)
+    #     return x
     def forward(self, diffusion_step):
-        x = self.embedding[diffusion_step]
-        x = self.projection1(x)
-        x = F.silu(x)
-        x = self.projection2(x)
-        x = F.silu(x)
+        #print(diffusion_step)
+        if diffusion_step.dtype in [torch.int32, torch.int64]:
+            x = self.embedding[diffusion_step]
+            x = self.projection1(x)
+            x = F.silu(x)
+            x = self.projection2(x)
+            x = F.silu(x)
+        else:
+            x = self._lerp_embedding(diffusion_step)
+            x = self.projection1(x)
+            x = F.silu(x)
+            x = self.projection2(x)
+            x = F.silu(x)
         return x
+
+    def _lerp_embedding(self, t):
+        low_idx = torch.floor(t).long()
+        high_idx = torch.ceil(t).long()
+        low = self.embedding[low_idx]
+        high = self.embedding[high_idx]
+        return low + (high - low) * (t.to(low.device) - low_idx.to(low.device)).unsqueeze(-1) # for faststi
+        #return low + (high - low) * (t - low_idx)
 
     def _build_embedding(self, num_steps, dim=64):
         steps = torch.arange(num_steps).unsqueeze(1)  # (T,1)
@@ -147,6 +170,8 @@ class AdaptiveGCN(nn.Module):
             adp = F.softmax(F.relu(torch.mm(nodevec1, nodevec2)), dim=1)
             support = support + [adp]
         for a in support:
+            if a.device != x.device:
+                a = a.to(x.device)
             x1 = torch.einsum('ncvl,wv->ncwl', (x, a)).contiguous()
             out.append(x1)
             for k in range(2, self.order + 1):
@@ -172,6 +197,7 @@ class TemporalLearning(nn.Module):
         B, channel, K, L = base_shape
         if L == 1:
             return y
+      
         y = y.reshape(B, channel, K, L).permute(0, 2, 1, 3).reshape(B * K, channel, L)
         v = y.permute(2, 0, 1)
         if self.is_cross:
